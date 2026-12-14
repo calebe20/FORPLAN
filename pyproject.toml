@@ -1,0 +1,38 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "organizador-insumos"
+version = "0.4.4"
+description = "Preparação auditável e revisão de descrições técnicas de insumos"
+requires-python = ">=3.12"
+dependencies = [
+    "openpyxl>=3.1,<4",
+    "typer>=0.15,<1",
+    "rich>=13,<16",
+    "rapidfuzz>=3.10,<4",
+    "scikit-learn>=1.5,<2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8,<10", "ruff>=0.11,<1"]
+
+[project.scripts]
+organizar-insumos = "organizador_insumos.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+organizador_insumos = ["assistente_ia.html", "xlsx_assistente.js"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]

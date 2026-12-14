@@ -1,0 +1,35 @@
+versao = "3.4-kor712"
+taxonomia = "taxonomia.toml"
+
+[entrada]
+descricao = "DESCRIÇÃO"
+codigo = "CÓDIGO"
+unidade = "UND"
+origem = "GRUPO"
+grupo_servico = "GRUPO"
+familia_codigo = "FAMILIA"
+abas = ["report name"]
+linha_cabecalho = 1
+revisar_sem_unidade = true
+
+[normalizacao]
+ignorar_no_fingerprint = ["DE", "DO", "DA", "DOS", "DAS", "PARA", "E"]
+
+[normalizacao.remocoes]
+prefixo_me = '^ME\s*[-–—]\s*'
+codigo_kor_final = '\s*\(KOR\s+\d{3}-20\d{2}\)$'
+# Padrão observado em referências como (145-2021), ao final da descrição.
+codigo_obra_final = '\s*\(\d{3}-20\d{2}\)$'
+trecho_especificacao = '\b(?:CONFORME\s+ESPECIFICAC(?:AO|OES)\s+TECNICAS?|CONF\.?\s+ESP\.?\s+TEC\.?)\b'
+
+[normalizacao.aliases]
+"P/" = "PARA"
+
+[similaridade]
+ativa = true
+ignorar_medidas = true
+limiar_revisao = 87
+limiar_automatico = 98
+vizinhos = 5
+tamanho_bloco = 128
+max_frequencia_rara = 7

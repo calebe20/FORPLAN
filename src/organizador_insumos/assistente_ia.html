@@ -1,0 +1,671 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Refinar catálogo com IA</title>
+<style>
+:root { color-scheme: light; font: 15px/1.45 "Segoe UI", system-ui, sans-serif; color: #1a2b3c; }
+* { box-sizing: border-box; }
+body { margin: 0; background: #f3f6f9; }
+main { width: min(1120px, 100%); padding: 28px 20px; margin: auto; }
+h1 { margin: 0 0 4px; font-size: 29px; }
+h2 { margin: 0 0 12px; font-size: 19px; }
+p { margin: 0; }
+section { margin-top: 16px; border: 1px solid #dbe3e9; border-radius: 8px; background: white; padding: 16px; }
+label { font-weight: 600; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.controls label { display: grid; gap: 4px; }
+.wide { flex: 1 1 220px; }
+button, input, select, textarea { font: inherit; border: 1px solid #aebdca; border-radius: 5px; }
+button { cursor: pointer; padding: 7px 12px; background: white; color: #1a2b3c; }
+button.primary { background: #1b526f; color: white; border-color: #1b526f; }
+button:disabled { opacity: .48; cursor: default; }
+input, select, textarea { padding: 6px 8px; background: white; color: #1a2b3c; }
+textarea { margin: 4px 0 10px; width: 100%; resize: vertical; }
+.table-wrap { margin: 12px 0; max-height: 315px; overflow: auto; border: 1px solid #dbe3e9; }
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 6px 9px; text-align: left; }
+thead { position: sticky; top: 0; background: #e8eff4; }
+tbody tr:nth-child(even) { background: #f5f8fa; }
+.nota { color: #42596a; margin: 8px 0; }
+.erro { color: #a42225; }
+details { margin: 10px 0; }
+summary { cursor: pointer; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Refinar catálogo com IA</h1>
+  <p>Marque somente os itens que quer enviar. A seleção começa vazia.</p>
+  <section>
+    <h2>Seleção manual</h2>
+    <div class="controls">
+      <label class="wide">Buscar descrição <input id="busca" type="search"></label>
+      <label>Família <select id="familia"></select></label>
+      <label>Grupo de serviço <select id="grupo"></select></label>
+      <label>Mostrar <select id="exibir"><option value="todos">Itens restantes</option><option value="marcados">Apenas marcados</option></select></label>
+    </div>
+    <p id="contagem" class="nota" aria-live="polite"></p>
+    <div class="controls">
+      <button id="intervalo" aria-pressed="false">Marcar intervalo</button>
+      <p id="dica-intervalo" class="nota">Marque a primeira linha e clique na última com Shift.</p>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Marcar</th><th>Descrição-base</th><th>Família</th><th>Grupo</th></tr></thead>
+        <tbody id="itens"></tbody>
+      </table>
+    </div>
+    <div class="controls">
+      <button id="copiar" class="primary">Copiar prompt e itens marcados</button>
+      <button id="limpar">Limpar seleção</button>
+    </div>
+    <details id="detalhes"><summary>Ver prompt montado</summary>
+      <textarea id="prompt" aria-label="Prompt montado" readonly rows="7"></textarea>
+    </details>
+    <p id="aviso-prompt" class="nota" role="status"></p>
+  </section>
+  <section>
+    <h2>Resposta da IA</h2>
+    <div class="controls">
+      <label class="wide">Lote da resposta <select id="lote-resposta"></select></label>
+      <button id="recopiar">Copiar prompt do lote</button>
+      <button id="liberar">Liberar itens do lote</button>
+    </div>
+    <p id="resumo-resposta" class="nota" aria-live="polite"></p>
+    <label for="resposta">Cole o bloco devolvido pela IA</label>
+    <textarea id="resposta" rows="6" spellcheck="false"></textarea>
+    <div class="controls">
+      <button id="conferir">Conferir resposta</button>
+      <button id="cadastrar" class="primary" disabled>Cadastrar resultado</button>
+    </div>
+    <p id="aviso-resposta" class="nota" role="status"></p>
+  </section>
+  <section>
+    <h2>Lotes cadastrados</h2>
+    <p id="resumo" class="nota"></p>
+    <div class="controls">
+      <label class="wide">Registro <select id="lotes"></select></label>
+      <button id="reabrir">Reabrir lote</button>
+      <button id="baixar" class="primary">Baixar todos os lotes (Excel)</button>
+    </div>
+    <details>
+      <summary>Consolidar novamente lotes já cadastrados</summary>
+      <p class="nota">Marque os lotes que você quer juntar. O prompt leva as descrições cadastradas e os itens de origem para recuperar variantes.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Marcar</th><th>Lote</th><th>Descrições</th><th>Exemplo</th></tr></thead>
+          <tbody id="lotes-reedicao"></tbody>
+        </table>
+      </div>
+      <button id="reeditar" class="primary" disabled>Copiar prompt dos lotes marcados</button>
+    </details>
+    <details><summary>Backup dos registros</summary>
+      <div class="controls">
+        <button id="backup">Baixar backup (JSON)</button>
+        <label>Carregar backup <input id="restaurar" type="file" accept=".json,application/json"></label>
+      </div>
+    </details>
+    <p id="aviso-registro" class="nota" role="status"></p>
+  </section>
+</main>
+<script id="dados" type="application/json">__DADOS_CATALOGO__</script>
+<script>__SCRIPT_XLSX__</script>
+<script>
+"use strict";
+const el = id => document.getElementById(id);
+const dados = JSON.parse(el("dados").textContent);
+const chaveLocal = "organizador-insumos:" + dados.catalogo;
+const selecionados = new Set();
+let registros = [];
+let editando = null;
+let conferido = null;
+let caixasVisiveis = new Map();
+let inicioIntervalo = null;
+let aguardandoFim = false;
+let pendentes = [];
+let sequencia = 0;
+const rascunhos = new Map();
+const lotesMarcados = new Set();
+
+const normal = texto => texto.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase();
+const semUnidade = linha => linha.length === 4 ? [linha[0], linha[2], linha[3]] : linha;
+const escopo = linha => JSON.stringify(semUnidade(linha).slice(1).map(v => String(v ?? "")));
+const idsSelecao = () => [...selecionados].sort((a, b) => a - b);
+const textoTSV = linhas => linhas.map(linha => linha.map(v => v ?? "").join("\t")).join("\n");
+const idLote = ids => ids.join(",");
+const loteSelecionado = () => pendentes.find(lote => String(lote.numero) === el("lote-resposta").value);
+const idsResposta = () => loteSelecionado()?.ids ?? idsSelecao();
+const idsDestasLinhas = ids => ids.map(id => semUnidade(dados.linhas[id]));
+
+function consolidarIguais(linhas) {
+  const vistos = new Set();
+  return linhas.map(semUnidade).filter(linha => {
+    const chave = JSON.stringify([normal(linha[0]).replace(/\s+/g, " ").trim(), escopo(linha)]);
+    if (vistos.has(chave)) return false;
+    vistos.add(chave);
+    return true;
+  });
+}
+
+function entradaLote(lote) {
+  const originais = idsDestasLinhas(lote.ids);
+  if (!lote.origens?.length) return originais;
+  const origens = new Set(lote.origens);
+  const anteriores = registros.filter(r => origens.has(idLote(r.ids))).flatMap(r => r.linhas);
+  return consolidarIguais([...anteriores, ...originais]);
+}
+
+function dadosRegistro() {
+  return { catalogo: dados.catalogo, registros, pendentes, sequencia };
+}
+
+function aviso(id, texto, erro = false) {
+  el(id).textContent = texto;
+  el(id).classList.toggle("erro", erro);
+}
+
+function montarPrompt(linhas) {
+  if (!linhas.length) return "";
+  const exemplo = [
+    ["ABRAÇADEIRAS PARA INSTALAÇÕES ELÉTRICAS, COMPREENDENDO ABRAÇADEIRA EM GERAL, ABRAÇADEIRA GUIA E ABRAÇADEIRA PORTA-BANDEIRA", "20", "LI"],
+    ["ADAPTADOR CAIXA CONDULETE", "20", "LI"],
+    ["ALÇAS PREFORMADAS, COMPREENDENDO ALÇA PREFORMADA EM GERAL, ALÇA PREFORMADA DE DISTRIBUIÇÃO E ALÇA PREFORMADA DE ESTAI", "20", "LI"],
+  ];
+  const instrucoes = [
+    "Leia todas as linhas antes de redigir. A entrada contém DESCRIÇÃO-BASE, CÓDIGO DA FAMÍLIA e GRUPO DE SERVIÇO, separados por TAB.",
+    "Dentro da mesma família e grupo de serviço, reúna itens do mesmo tipo geral em uma única linha. Abraçadeiras guia e porta-bandeira, por exemplo, entram na descrição de abraçadeiras. Adaptadores e alças continuam em linhas próprias, mesmo com a mesma família e grupo. Preserve os códigos recebidos.",
+    "Escreva primeiro o nome geral do grupo. Depois use COMPREENDENDO e enumere todas as variantes distintas encontradas. Se a lista trouxer o nome genérico sem subtipo, represente essa ocorrência como EM GERAL quando também houver subtipos. Se houver um único tipo distinto, use apenas o nome dele.",
+    "Quando a entrada já contiver descrições consolidadas, leia também os itens enumerados nelas e preserve os tipos encontrados. Mencione a aplicação somente se a entrada a sustentar. Omita medidas, bitolas, polos, tensões, potências, marcas, modelos e referências. Evite repetir sinônimos ou inventar variantes.",
+    "Confira se nenhum tipo ficou de fora. Responda em maiúsculas, somente em um bloco de código sem cabeçalho, com três colunas separadas por TAB: DESCRIÇÃO CONSOLIDADA, CÓDIGO DA FAMÍLIA, GRUPO DE SERVIÇO. Cada grupo ocupa uma linha. Separe as variantes com vírgulas dentro da primeira coluna.",
+    "", "EXEMPLO DE SAÍDA PARA ABRAÇADEIRAS EM GERAL, GUIA E PORTA-BANDEIRA; ADAPTADOR CAIXA CONDULETE; ALÇAS EM GERAL, DISTRIBUIÇÃO E ESTAI:",
+    textoTSV(exemplo),
+    "", "ITENS SELECIONADOS",
+  ];
+  return instrucoes.join("\n") + "\n" + textoTSV(linhas.map(semUnidade));
+}
+
+function validarResposta(texto, entrada) {
+  if (!entrada.length) throw new Error("Marque os itens que correspondem a essa resposta.");
+  const limpo = texto.trim().replace(/^\x60{3}[^\r\n]*\r?\n([\s\S]*?)\r?\n\x60{3}$/, "$1").trim();
+  if (!limpo) throw new Error("Cole a resposta da IA.");
+  const limites = new Map();
+  for (const linha of entrada) {
+    const chave = escopo(linha);
+    limites.set(chave, (limites.get(chave) ?? 0) + 1);
+  }
+  const encontrados = new Map();
+  const unicos = new Set();
+  const linhas = limpo.split(/\r?\n/).flatMap((linha, posicao) => {
+    const colunas = semUnidade(linha.split("\t").map(valor => valor.trim()));
+    const erro = motivo => new Error("Linha " + (posicao + 1) + ": " + motivo);
+    if (colunas.length !== 3 || colunas.some(valor => !valor)) {
+      throw erro("esperava descrição, família e grupo, separados por TAB.");
+    }
+    if (/^[=+\-@]/.test(colunas[0])) throw erro("comece a descrição pelo nome do insumo.");
+    const chave = escopo(colunas);
+    if (!limites.has(chave)) throw erro("família ou grupo diferente da seleção.");
+    colunas[0] = colunas[0].toLocaleUpperCase("pt-BR");
+    const unica = JSON.stringify([normal(colunas[0]).replace(/\s+/g, " "), chave]);
+    if (unicos.has(unica)) return [];
+    const n = (encontrados.get(chave) ?? 0) + 1;
+    if (n > limites.get(chave)) throw erro("há mais descrições de saída que itens nessa combinação.");
+    encontrados.set(chave, n);
+    unicos.add(unica);
+    return [colunas];
+  });
+  if (encontrados.size !== limites.size) {
+    throw new Error("A resposta deixou de fora uma combinação de família e grupo.");
+  }
+  return linhas;
+}
+
+function linhasFinais(lista) {
+  return consolidarIguais(lista.flatMap(lote => lote.linhas));
+}
+
+function lerBackup(conteudo) {
+  if (conteudo.catalogo !== dados.catalogo || !Array.isArray(conteudo.registros)) {
+    throw new Error("O backup pertence a outro catálogo.");
+  }
+  const usados = new Set();
+  function validarIds(lote, ocupados = usados) {
+    if (!Array.isArray(lote.ids) || !lote.ids.length) {
+      throw new Error("O backup contém um lote inválido.");
+    }
+    const ids = [...lote.ids].sort((a, b) => a - b);
+    for (const id of ids) {
+      if (!Number.isInteger(id) || id < 0 || id >= dados.linhas.length || ocupados.has(id)) {
+        throw new Error("O backup contém itens repetidos ou fora deste catálogo.");
+      }
+      ocupados.add(id);
+    }
+    return ids;
+  }
+  const salvos = conteudo.registros.map(lote => {
+    if (!Array.isArray(lote.linhas)) throw new Error("O backup contém um resultado inválido.");
+    const ids = validarIds(lote);
+    return { ids, linhas: validarResposta(textoTSV(lote.linhas), idsDestasLinhas(ids)) };
+  });
+  const numeros = new Set();
+  const origensReservadas = new Set();
+  const fila = (conteudo.pendentes ?? []).map(lote => {
+    if (!Number.isSafeInteger(lote.numero) || lote.numero < 1 || numeros.has(lote.numero)) {
+      throw new Error("O backup contém um número de lote inválido.");
+    }
+    numeros.add(lote.numero);
+    if (lote.origens?.length) {
+      const ids = validarIds(lote, new Set());
+      const origens = lote.origens;
+      const grupos = origens.map(chave => salvos.find(r => idLote(r.ids) === chave));
+      if (grupos.some(r => !r) || origens.some(chave => origensReservadas.has(chave))
+          || new Set(origens).size !== origens.length
+          || idLote(grupos.flatMap(r => r.ids).sort((a, b) => a - b)) !== idLote(ids)) {
+        throw new Error("O backup contém uma reedição com lotes de origem diferentes.");
+      }
+      origens.forEach(chave => origensReservadas.add(chave));
+      return { ids, origens, numero: lote.numero };
+    }
+    return { ids: validarIds(lote), numero: lote.numero };
+  });
+  const ultimaSequencia = Number.isSafeInteger(conteudo.sequencia) ? conteudo.sequencia : 0;
+  return { salvos, fila, sequencia: Math.max(ultimaSequencia, 0, ...numeros) };
+}
+
+function persistir() {
+  try {
+    localStorage.setItem(chaveLocal, JSON.stringify(dadosRegistro()));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function opcao(valor, rotulo) {
+  const item = document.createElement("option");
+  item.value = valor;
+  item.textContent = rotulo;
+  return item;
+}
+
+function mostrarContagem() {
+  el("contagem").textContent = selecionados.size + " marcados · " + caixasVisiveis.size + " visíveis"
+    + (editando === null ? "" : " · Reeditando lote cadastrado");
+}
+
+function atualizarIntervalo() {
+  const primeira = inicioIntervalo && caixasVisiveis.get(inicioIntervalo.id);
+  if (!primeira || primeira.disabled) {
+    inicioIntervalo = null;
+    aguardandoFim = false;
+  }
+  const botao = el("intervalo");
+  botao.disabled = inicioIntervalo === null;
+  botao.setAttribute("aria-pressed", String(aguardandoFim));
+  botao.textContent = aguardandoFim ? "Cancelar intervalo" :
+    inicioIntervalo?.marcada === false ? "Desmarcar intervalo" : "Marcar intervalo";
+  el("dica-intervalo").textContent = aguardandoFim ? "Clique na caixa da última linha do intervalo." :
+    "Marque a primeira linha e clique na última com Shift.";
+}
+
+function marcarItem(id, caixa, shift) {
+  const mudar = (idLinha, outraCaixa, marcada) => {
+    outraCaixa.checked = marcada;
+    if (marcada) selecionados.add(idLinha);
+    else selecionados.delete(idLinha);
+  };
+  if ((shift || aguardandoFim) && inicioIntervalo !== null) {
+    const ids = [...caixasVisiveis.keys()];
+    const a = ids.indexOf(inicioIntervalo.id);
+    const b = ids.indexOf(id);
+    for (const idLinha of ids.slice(Math.min(a, b), Math.max(a, b) + 1)) {
+      const outra = caixasVisiveis.get(idLinha);
+      if (!outra.disabled) mudar(idLinha, outra, inicioIntervalo.marcada);
+    }
+    aguardandoFim = false;
+  } else {
+    mudar(id, caixa, caixa.checked);
+    inicioIntervalo = { id, marcada: caixa.checked };
+  }
+  atualizarSelecao();
+  if (el("exibir").value === "marcados") renderizarItens();
+  else atualizarIntervalo();
+}
+
+function renderizarItens() {
+  const fragmento = document.createDocumentFragment();
+  const busca = normal(el("busca").value.trim());
+  const usados = new Set(registros.flatMap(lote => lote.ids));
+  const reservados = new Set(pendentes.flatMap(lote => lote.ids));
+  const apenasMarcados = el("exibir").value === "marcados";
+  caixasVisiveis = new Map();
+  dados.linhas.forEach((linha, id) => {
+    const [descricao, familia, grupo] = semUnidade(linha);
+    if ((apenasMarcados ? !selecionados.has(id) : usados.has(id) || reservados.has(id))
+        || !normal(descricao).includes(busca)
+        || (el("familia").value && String(familia ?? "") !== el("familia").value)
+        || (el("grupo").value && grupo !== el("grupo").value)) return;
+    const tr = document.createElement("tr");
+    const celula = document.createElement("td");
+    const marcar = document.createElement("input");
+    marcar.type = "checkbox";
+    marcar.checked = selecionados.has(id);
+    marcar.disabled = editando !== null || usados.has(id) || reservados.has(id)
+      || familia == null || !grupo;
+    if (familia == null || !grupo) marcar.title = "Item com família ou grupo em branco";
+    else if (reservados.has(id)) marcar.title = "Item reservado em um lote aguardando resposta";
+    else if (usados.has(id)) marcar.title = "Item já cadastrado";
+    marcar.setAttribute("aria-label", "Marcar " + descricao);
+    marcar.addEventListener("click", evento => marcarItem(id, marcar, evento.shiftKey));
+    caixasVisiveis.set(id, marcar);
+    celula.append(marcar);
+    tr.append(celula);
+    semUnidade(linha).forEach(valor => {
+      const td = document.createElement("td");
+      td.textContent = valor ?? "";
+      tr.append(td);
+    });
+    fragmento.append(tr);
+  });
+  el("itens").replaceChildren(fragmento);
+  mostrarContagem();
+  atualizarIntervalo();
+}
+
+function invalidarResposta() {
+  conferido = null;
+  el("cadastrar").disabled = true;
+  aviso("aviso-resposta", "");
+}
+
+function atualizarSelecao() {
+  if (!loteSelecionado()) invalidarResposta();
+  el("copiar").disabled = !selecionados.size || editando !== null;
+  el("prompt").value = montarPrompt(idsDestasLinhas(idsSelecao()));
+  mostrarContagem();
+  atualizarAlvoResposta();
+}
+
+function atualizarAlvoResposta() {
+  const lote = loteSelecionado();
+  el("conferir").disabled = !idsResposta().length;
+  el("recopiar").disabled = !lote;
+  el("liberar").disabled = !lote;
+  el("resumo-resposta").textContent = lote
+    ? "Lote " + lote.numero + " · " + entradaLote(lote).length + " descrições aguardando resposta"
+    : "Seleção atual · " + selecionados.size + " itens marcados";
+}
+
+function mostrarRascunho() {
+  el("resposta").value = rascunhos.get(el("lote-resposta").value) ?? "";
+  invalidarResposta();
+  atualizarAlvoResposta();
+}
+
+function renderizarPendentes(destino = el("lote-resposta").value) {
+  const seletor = el("lote-resposta");
+  seletor.replaceChildren(opcao("atual", "Seleção atual"),
+    ...pendentes.map(lote => opcao(String(lote.numero),
+      "Lote " + lote.numero + (lote.origens?.length ? " · reedição" : "")
+        + " · " + entradaLote(lote).length + " descrições · " + entradaLote(lote)[0]?.[0])));
+  seletor.value = pendentes.some(lote => String(lote.numero) === destino) ? destino : "atual";
+  mostrarRascunho();
+}
+
+function renderizarRegistros() {
+  el("resumo").textContent = registros.length + " lotes cadastrados · "
+    + linhasFinais(registros).length + " descrições no catálogo refinado";
+  el("lotes").replaceChildren(...registros.map((lote, i) =>
+    opcao(String(i), "Lote " + (i + 1) + " · " + lote.ids.length + " itens → "
+      + lote.linhas.length + " descrições")
+  ));
+  el("reabrir").disabled = !registros.length;
+  el("backup").disabled = !registros.length && !pendentes.length;
+  el("baixar").disabled = !registros.length;
+  const reservados = new Set(pendentes.flatMap(lote => lote.origens ?? []));
+  const fragmento = document.createDocumentFragment();
+  registros.forEach((lote, indice) => {
+    const id = idLote(lote.ids);
+    const tr = document.createElement("tr");
+    const selecao = document.createElement("td");
+    const caixa = document.createElement("input");
+    caixa.type = "checkbox";
+    caixa.disabled = reservados.has(id);
+    caixa.checked = lotesMarcados.has(id);
+    caixa.setAttribute("aria-label", "Marcar lote " + (indice + 1) + " para reeditar");
+    caixa.addEventListener("change", () => {
+      if (caixa.checked) lotesMarcados.add(id);
+      else lotesMarcados.delete(id);
+      el("reeditar").disabled = !lotesMarcados.size;
+    });
+    selecao.append(caixa);
+    tr.append(selecao);
+    for (const valor of ["Lote " + (indice + 1), lote.linhas.length, lote.linhas[0]?.[0] ?? ""]) {
+      const td = document.createElement("td");
+      td.textContent = valor;
+      tr.append(td);
+    }
+    fragmento.append(tr);
+  });
+  el("lotes-reedicao").replaceChildren(fragmento);
+  el("reeditar").disabled = !lotesMarcados.size;
+}
+
+function baixar(nome, conteudo, tipo) {
+  const url = URL.createObjectURL(new Blob(Array.isArray(conteudo) ? conteudo : [conteudo], { type: tipo }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nome;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function cancelarSelecao() {
+  selecionados.clear();
+  inicioIntervalo = null;
+  aguardandoFim = false;
+  editando = null;
+  el("exibir").value = "todos";
+  rascunhos.delete("atual");
+  if (!loteSelecionado()) el("resposta").value = "";
+  aviso("aviso-prompt", "");
+  atualizarSelecao();
+  renderizarItens();
+}
+
+try {
+  const salvo = localStorage.getItem(chaveLocal);
+  if (salvo) {
+    const dadosSalvos = lerBackup(JSON.parse(salvo));
+    registros = dadosSalvos.salvos;
+    pendentes = dadosSalvos.fila;
+    sequencia = dadosSalvos.sequencia;
+  }
+} catch {
+  aviso("aviso-registro", "O navegador não recuperou o armazenamento local. Use um backup JSON.", true);
+}
+for (const [id, indice] of [["familia", 2], ["grupo", 3]]) {
+  const valores = [...new Set(dados.linhas.map(linha => String(linha[indice] ?? "")).filter(Boolean))];
+  valores.sort((a, b) => a.localeCompare(b, "pt-BR", { numeric: true }));
+  el(id).append(opcao("", "Todos"), ...valores.map(valor => opcao(valor, valor)));
+  el(id).addEventListener("change", renderizarItens);
+}
+el("busca").addEventListener("input", renderizarItens);
+el("exibir").addEventListener("change", renderizarItens);
+el("limpar").addEventListener("click", cancelarSelecao);
+el("intervalo").addEventListener("click", () => {
+  aguardandoFim = !aguardandoFim;
+  atualizarIntervalo();
+});
+async function copiarTexto(linhas) {
+  const texto = montarPrompt(linhas);
+  try {
+    await navigator.clipboard.writeText(texto);
+    return "Prompt copiado com " + linhas.length + " descrições.";
+  } catch {
+    el("prompt").value = texto;
+    el("detalhes").open = true;
+    el("prompt").focus();
+    el("prompt").select();
+    let copiou = false;
+    try { copiou = document.execCommand("copy"); } catch { /* Ctrl+C disponível na seleção */ }
+    return copiou ? "Prompt copiado." : "O prompt está selecionado acima. Pressione Ctrl+C.";
+  }
+}
+
+el("copiar").addEventListener("click", async () => {
+  const lote = { ids: idsSelecao(), numero: ++sequencia };
+  if (!lote.ids.length) return;
+  pendentes.push(lote);
+  const salvo = persistir();
+  cancelarSelecao();
+  renderizarPendentes(String(lote.numero));
+  renderizarRegistros();
+  const resultado = await copiarTexto(entradaLote(lote));
+  aviso("aviso-prompt", "Lote " + lote.numero + " guardado na fila. " + resultado
+    + (salvo ? "" : " Baixe um backup antes de fechar."));
+});
+el("lote-resposta").addEventListener("change", mostrarRascunho);
+el("recopiar").addEventListener("click", async () => {
+  const lote = loteSelecionado();
+  if (lote) aviso("aviso-resposta", await copiarTexto(entradaLote(lote)));
+});
+el("liberar").addEventListener("click", () => {
+  const lote = loteSelecionado();
+  if (!lote) return;
+  pendentes = pendentes.filter(item => item !== lote);
+  rascunhos.delete(String(lote.numero));
+  persistir();
+  renderizarPendentes("atual");
+  renderizarItens();
+  renderizarRegistros();
+  aviso("aviso-resposta", "Itens do lote " + lote.numero + " liberados para uma nova seleção.");
+});
+el("resposta").addEventListener("input", () => {
+  rascunhos.set(el("lote-resposta").value, el("resposta").value);
+  invalidarResposta();
+});
+el("conferir").addEventListener("click", () => {
+  const ids = idsResposta();
+  const entrada = idsDestasLinhas(ids);
+  try {
+    conferido = { ids, linhas: validarResposta(el("resposta").value, entrada) };
+    el("cadastrar").disabled = false;
+    aviso("aviso-resposta", entrada.length + " descrições de entrada → " + conferido.linhas.length
+      + " descrições. Confira se a resposta cobre os itens escolhidos.");
+  } catch (erro) {
+    invalidarResposta();
+    aviso("aviso-resposta", erro.message, true);
+  }
+});
+el("cadastrar").addEventListener("click", () => {
+  if (!conferido) return;
+  const pendente = loteSelecionado();
+  if (pendente?.origens?.length) {
+    const origens = new Set(pendente.origens);
+    registros = registros.filter(lote => !origens.has(idLote(lote.ids)));
+    // Reseta a edição individual antes que os índices da lista mudem.
+    if (editando !== null) {
+      const resultado = conferido;
+      cancelarSelecao();
+      conferido = resultado;
+    }
+  }
+  if (pendente || editando === null) registros.push(conferido);
+  else registros[editando] = conferido;
+  if (pendente) {
+    pendentes = pendentes.filter(lote => lote !== pendente);
+    rascunhos.delete(String(pendente.numero));
+  } else {
+    cancelarSelecao();
+  }
+  const salvo = persistir();
+  renderizarPendentes(pendente && pendentes.length ? String(pendentes[0].numero) : "atual");
+  renderizarItens();
+  renderizarRegistros();
+  aviso("aviso-registro", salvo ? "Lote cadastrado no navegador." :
+    "Lote cadastrado nesta sessão. Baixe o backup JSON antes de fechar.");
+});
+el("reabrir").addEventListener("click", () => {
+  const indice = Number(el("lotes").value);
+  if (!registros[indice]) return;
+  if (pendentes.some(lote => lote.origens?.includes(idLote(registros[indice].ids)))) {
+    aviso("aviso-registro", "Este lote está aguardando uma nova resposta da IA.");
+    return;
+  }
+  cancelarSelecao();
+  editando = indice;
+  registros[indice].ids.forEach(id => selecionados.add(id));
+  rascunhos.set("atual", textoTSV(registros[indice].linhas));
+  renderizarPendentes("atual");
+  el("exibir").value = "marcados";
+  for (const id of ["busca", "familia", "grupo"]) el(id).value = "";
+  atualizarSelecao();
+  renderizarItens();
+});
+el("reeditar").addEventListener("click", async () => {
+  const escolhidos = registros.filter(r => lotesMarcados.has(idLote(r.ids)));
+  if (!escolhidos.length) return;
+  const lote = {
+    numero: ++sequencia,
+    ids: escolhidos.flatMap(r => r.ids).sort((a, b) => a - b),
+    origens: escolhidos.map(r => idLote(r.ids)),
+  };
+  lotesMarcados.clear();
+  pendentes.push(lote);
+  const salvo = persistir();
+  renderizarPendentes(String(lote.numero));
+  renderizarRegistros();
+  const resultado = await copiarTexto(entradaLote(lote));
+  aviso("aviso-registro", "Reedição aguardando resposta. " + resultado
+    + (salvo ? "" : " Baixe um backup antes de fechar."));
+});
+el("baixar").addEventListener("click", () => {
+  baixar("lotes_consolidados.xlsx", criarXlsx(linhasFinais(registros)),
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+});
+el("backup").addEventListener("click", () => baixar(
+  "lotes_ia.json", JSON.stringify(dadosRegistro(), null, 2), "application/json"
+));
+el("restaurar").addEventListener("change", async event => {
+  const arquivo = event.target.files[0];
+  if (!arquivo) return;
+  try {
+    const importados = lerBackup(JSON.parse(await arquivo.text()));
+    const existentes = new Set(registros.map(lote => idLote(lote.ids)));
+    const novos = importados.salvos.filter(lote => !existentes.has(idLote(lote.ids)));
+    const promovidos = new Set(novos.map(lote => idLote(lote.ids)));
+    const fila = pendentes.filter(lote => !promovidos.has(idLote(lote.ids)));
+    const chaves = new Set([...existentes, ...promovidos, ...fila.map(lote => idLote(lote.ids))]);
+    const emReedicao = new Set(fila.filter(lote => lote.origens?.length).map(lote => idLote(lote.ids)));
+    const novosPendentes = importados.fila.filter(lote => lote.origens?.length
+      ? !emReedicao.has(idLote(lote.ids)) : !chaves.has(idLote(lote.ids)));
+    let proximo = sequencia;
+    const verificado = lerBackup({
+      catalogo: dados.catalogo, registros: [...registros, ...novos],
+      pendentes: [...fila, ...novosPendentes.map(lote => ({ ...lote, numero: ++proximo }))],
+      sequencia: proximo,
+    });
+    registros = verificado.salvos;
+    pendentes = verificado.fila;
+    sequencia = verificado.sequencia;
+    const salvo = persistir();
+    cancelarSelecao();
+    renderizarPendentes("atual");
+    renderizarRegistros();
+    aviso("aviso-registro", novos.length + " resultados e " + novosPendentes.length + " lotes pendentes recuperados."
+      + (salvo ? "" : " Os registros estão disponíveis nesta sessão."));
+  } catch (erro) {
+    aviso("aviso-registro", erro.message, true);
+  } finally {
+    event.target.value = "";
+  }
+});
+renderizarItens();
+renderizarPendentes("atual");
+renderizarRegistros();
+atualizarSelecao();
+</script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+versao = "3"
+taxonomia = "taxonomia.toml"
+
+# Cabeçalhos da amostra sintética. Ajuste este bloco à estrutura da sua base.
+[entrada]
+descricao = "Descricao"
+codigo = "Codigo"
+unidade = "Unidade"
+origem = "Origem"
+# id = "ID"
+linha_cabecalho = 1
+separador_csv = ";"
+codificacao_csv = "utf-8-sig"
+# abas = ["Materiais", "Equipamentos"]
+
+[normalizacao]
+ignorar_no_fingerprint = ["DE", "DO", "DA", "DOS", "DAS", "PARA", "E"]
+
+[normalizacao.remocoes]
+prefixo_me = '^ME\s*[-–—]\s*'
+codigo_kor_final = '\s*\(KOR\s+\d{3}-20\d{2}\)$'
+# Convenção ilustrativa. Valide nos dados reais se (nnn-20aa) é referência de obra.
+codigo_obra_final = '\s*\(\d{3}-20\d{2}\)$'
+trecho_especificacao = '\b(?:CONFORME\s+ESPECIFICAC(?:AO|OES)\s+TECNICAS?|CONF\.?\s+ESP\.?\s+TEC\.?)\b'
+
+[normalizacao.aliases]
+"P/" = "PARA"
+
+[similaridade]
+ativa = true
+ignorar_medidas = true
+limiar_revisao = 87
+limiar_automatico = 98
+vizinhos = 5
+tamanho_bloco = 128
+max_frequencia_rara = 7
